@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:papercraft/papercraft.dart';
 import 'package:papercraft/widgets/editor/canvas_element_widget.dart';
@@ -17,9 +18,17 @@ class _OneTemplate extends SharedPrefsStorage {
 const _free = 'Free text';
 final _box = find.byType(CanvasElementWidget);
 
-/// A receipt with three sections and one free-standing text at (180, 200),
-/// opened in Edit.
-Future<PapercraftController> _open(WidgetTester tester) async {
+final _receipt = col([
+  col([text('Top', size: 20)]),
+  rule(),
+  row([text('Name', flex: 1), text('9 999,00')]),
+]);
+
+/// [sections] and one free-standing text at (180, 200), opened in Edit.
+Future<PapercraftController> _open(
+  WidgetTester tester, {
+  Map<String, dynamic>? sections,
+}) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
@@ -33,13 +42,7 @@ Future<PapercraftController> _open(WidgetTester tester) async {
     canvasWidthMm: 80,
     canvasHeightMm: 120,
     elements: jsonEncode([
-      for (final e in compileTemplate(
-          col([
-            col([text('Top', size: 20)]),
-            rule(),
-            row([text('Name', flex: 1), text('9 999,00')]),
-          ]),
-          idPrefix: 's'))
+      for (final e in compileTemplate(sections ?? _receipt, idPrefix: 's'))
         e.toJson(),
       {
         ...const TextElement(id: 'free', content: _free).toJson(),
@@ -127,6 +130,25 @@ void main() {
       expect(tester.widget<CanvasElementWidget>(_box).selected, isTrue);
     });
   }
+
+  testWidgets('removing a section leaves the others their names',
+      (tester) async {
+    final empty = {...col([]), 'minHeight': 60};
+    await _open(tester, sections: col([empty, empty, empty, empty]));
+    expect(find.text('COL'), findsNWidgets(4));
+
+    await tester.tapAt(_sheet(tester).topLeft + const Offset(30, 30));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(find.text('COL'), findsNWidgets(3));
+    final tops = [
+      for (final e in find.text('COL').evaluate())
+        tester.getRect(find.byWidget(e.widget)).top - _sheet(tester).top
+    ];
+    expect(tops[1] - tops[0], greaterThanOrEqualTo(60));
+    expect(tops[2] - tops[1], tops[1] - tops[0]);
+  });
 
   testWidgets('a text being typed survives Preview', (tester) async {
     await _open(tester);

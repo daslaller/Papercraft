@@ -227,6 +227,9 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   Widget _buildSectionContainer(ContainerElement e, EditorState state) {
     final selected = state.selectedId == e.id;
     return CompositedTransformTarget(
+      // Without it, removing a section hands its link to the next one, and
+      // that section's name goes missing.
+      key: ValueKey('section-${e.id}'),
       link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
       child: GestureDetector(
         onTap: () => state.select(e.id),
