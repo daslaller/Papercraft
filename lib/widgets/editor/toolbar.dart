@@ -170,11 +170,19 @@ class EditorToolbar extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: withAlpha(AppColors.foreground, state.saving ? 0.4 : 1.0),
+                    color: withAlpha(
+                        state.saveFailed
+                            ? AppColors.destructive
+                            : AppColors.foreground,
+                        state.saving ? 0.4 : 1.0),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    state.saving ? 'Saving…' : 'Save',
+                    state.saving
+                        ? 'Saving…'
+                        : state.saveFailed
+                            ? 'Not saved. Try again'
+                            : 'Save',
                     style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.card,

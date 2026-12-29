@@ -120,7 +120,8 @@ void main() {
       final controller = await _open(tester);
       controller.setZoom(zoom);
       await tester.pumpAndSettle();
-      final text = tester.getRect(_box);
+      // Less the edge its handles are taken hold of by.
+      final text = tester.getRect(_box).deflate(4);
       expect(text.size, const Size(120, 24) * (zoom / 100));
       expect(text.topLeft - _sheet(tester).topLeft,
           offsetMoreOrLessEquals(const Offset(180, 200) * (zoom / 100)));

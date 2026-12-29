@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/element_model.dart';
-import '../../models/gradient_def.dart';
 import '../../state/editor_state.dart';
 import '../../theme/app_colors.dart';
+import '../common/color_input.dart';
+import '../common/commit_fields.dart';
 import '../common/gradient_editor.dart';
 import '../common/paper_chrome.dart';
 import 'properties/table_properties.dart';
@@ -44,12 +45,15 @@ class _SectionHeaderState extends State<_SectionHeader> {
           color: Colors.transparent,
           child: Row(children: [
             Expanded(child: PaperFieldLabel(widget.title)),
-            Text(_open ? '›' : '›',
-                style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.mutedForeground,
-                    fontWeight: FontWeight.w300,
-                    height: 1)),
+            RotatedBox(
+              quarterTurns: _open ? 1 : 0,
+              child: const Text('›',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mutedForeground,
+                      fontWeight: FontWeight.w300,
+                      height: 1)),
+            ),
           ]),
         ),
       ),
@@ -71,215 +75,6 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) => Text(text,
       style: const TextStyle(
           fontSize: 10, color: AppColors.mutedForeground, height: 1.6));
-}
-
-class _NumInput extends StatefulWidget {
-  final double value;
-  final double? min;
-  final double? max;
-  final double step;
-  final void Function(double) onChanged;
-
-  const _NumInput({
-    required this.value,
-    this.min,
-    this.max,
-    this.step = 1,
-    required this.onChanged,
-  });
-
-  @override
-  State<_NumInput> createState() => _NumInputState();
-}
-
-class _NumInputState extends State<_NumInput> {
-  late TextEditingController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: _fmt(widget.value));
-  }
-
-  @override
-  void didUpdateWidget(_NumInput old) {
-    super.didUpdateWidget(old);
-    if (old.value != widget.value) {
-      final formatted = _fmt(widget.value);
-      if (_ctrl.text != formatted) _ctrl.text = formatted;
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  String _fmt(double v) => (v * 10).round() / 10 == v.roundToDouble()
-      ? v.round().toString()
-      : v.toStringAsFixed(1);
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: _ctrl,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      style: const TextStyle(fontSize: 11),
-      decoration: InputDecoration(
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: const BorderSide(color: AppColors.border)),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: const BorderSide(color: AppColors.border)),
-      ),
-      onSubmitted: (v) {
-        final parsed = double.tryParse(v);
-        if (parsed != null) {
-          final clamped = parsed.clamp(
-              widget.min ?? double.negativeInfinity,
-              widget.max ?? double.infinity);
-          widget.onChanged(clamped);
-        }
-      },
-    );
-  }
-}
-
-class _ColorInput extends StatelessWidget {
-  final String value;
-  final void Function(String) onChanged;
-
-  const _ColorInput({required this.value, required this.onChanged});
-
-  Color get _color {
-    try {
-      return Color(int.parse('FF${value.replaceAll('#', '')}', radix: 16));
-    } catch (_) {
-      return Colors.black;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [
-      GestureDetector(
-        onTap: () => _openPicker(context),
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: _color,
-            border: Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(6),
-          ),
-        ),
-      ),
-      const SizedBox(width: 6),
-      Expanded(
-        child: TextField(
-          controller: TextEditingController(text: value.toUpperCase()),
-          style: const TextStyle(
-              fontSize: 11, fontFamily: 'monospace'),
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding:
-                EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            border: OutlineInputBorder(
-                borderSide: BorderSide(color: AppColors.border)),
-          ),
-          onSubmitted: (v) {
-            if (v.startsWith('#') && v.length >= 4) onChanged(v);
-          },
-        ),
-      ),
-    ]);
-  }
-
-  void _openPicker(BuildContext context) async {
-    // Simple color picker using a dialog
-    Color? picked = await showDialog<Color>(
-      context: context,
-      builder: (_) => _ColorPickerDialog(initial: _color),
-    );
-    if (picked != null) {
-      final hex = '#${picked.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
-      onChanged(hex);
-    }
-  }
-}
-
-class _ColorPickerDialog extends StatefulWidget {
-  final Color initial;
-  const _ColorPickerDialog({required this.initial});
-
-  @override
-  State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
-}
-
-class _ColorPickerDialogState extends State<_ColorPickerDialog> {
-  late TextEditingController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    final hex = widget.initial.toARGB32().toRadixString(16).substring(2).toUpperCase();
-    _ctrl = TextEditingController(text: '#$hex');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Pick a color'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        // Preset colors
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          '#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF',
-          '#FFFF00', '#FF00FF', '#00FFFF', '#FFA500', '#800080',
-          '#6366F1', '#EC4899', '#F04E4E', '#1A1C23', '#E8E6E1',
-        ].map((hex) {
-          final c = Color(int.parse('FF${hex.replaceAll('#', '')}', radix: 16));
-          return GestureDetector(
-            onTap: () => Navigator.of(context).pop(c),
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: c,
-                border: Border.all(color: AppColors.border),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          );
-        }).toList()),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _ctrl,
-          decoration: const InputDecoration(labelText: 'Hex color (#RRGGBB)'),
-        ),
-      ]),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel')),
-        FilledButton(
-          onPressed: () {
-            try {
-              final c = Color(int.parse(
-                  'FF${_ctrl.text.replaceAll('#', '')}',
-                  radix: 16));
-              Navigator.of(context).pop(c);
-            } catch (_) {}
-          },
-          child: const Text('OK'),
-        ),
-      ],
-    );
-  }
 }
 
 // ── Main Properties Panel ─────────────────────────────────────────────────────
@@ -324,7 +119,9 @@ class PropertiesPanel extends StatelessWidget {
       state.commitUpdate(el.id, updated);
     }
 
-    return ListView(children: [
+    // Its own fields for every element, so what is being written when another
+    // one is chosen stays with the element it was written for.
+    return ListView(key: ValueKey(el.id), children: [
       // Position & Size (for absolute elements)
       if (el.x != null) _buildPositionSection(el, update),
 
@@ -344,8 +141,9 @@ class PropertiesPanel extends StatelessWidget {
         ),
       if (el is ContainerElement) _buildLayoutSection(el, update),
 
-      // Elevation (absolute only)
-      if (el.x != null) _buildElevationSection(el, update),
+      // Elevation (absolute only, and only what is drawn with a shadow)
+      if (el.x != null && (el is ShapeElement || el is ContainerElement))
+        _buildElevationSection(el, update),
 
       // Layer (absolute only)
       if (el.x != null) _buildLayerSection(el, state),
@@ -362,7 +160,7 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('X'),
-            _NumInput(
+            NumberField(
               value: el.x ?? 0,
               onChanged: (v) => update(_withX(el, v)),
             ),
@@ -370,7 +168,7 @@ class PropertiesPanel extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Y'),
-            _NumInput(
+            NumberField(
               value: el.y ?? 0,
               onChanged: (v) => update(_withY(el, v)),
             ),
@@ -380,18 +178,18 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('W'),
-            _NumInput(
+            NumberField(
               value: el.width ?? 100,
-              min: 10,
+              min: 1,
               onChanged: (v) => update(_withW(el, v)),
             ),
           ])),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('H'),
-            _NumInput(
+            NumberField(
               value: el.height ?? 100,
-              min: 10,
+              min: 1,
               onChanged: (v) => update(_withH(el, v)),
             ),
           ])),
@@ -400,7 +198,7 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Rotation'),
-            _NumInput(
+            NumberField(
               value: el.rotation,
               min: -180,
               max: 180,
@@ -410,7 +208,7 @@ class PropertiesPanel extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Opacity %'),
-            _NumInput(
+            NumberField(
               value: el.opacity * 100,
               min: 0,
               max: 100,
@@ -430,33 +228,30 @@ class PropertiesPanel extends StatelessWidget {
         // Font family
         const _Label('Font'),
         const SizedBox(height: 4),
-        DropdownButtonFormField<String>(
+        _Dropdown(
           value: el.fontFamily,
-          isDense: true,
-          decoration: InputDecoration(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(6),
-              borderSide: const BorderSide(color: AppColors.border)),
-          ),
-          items: const [
-            'Inter', 'Playfair Display', 'Lora', 'DM Mono',
-            'Georgia', 'Arial', 'Helvetica', 'Times New Roman', 'Courier New'
-          ].map((f) => DropdownMenuItem(value: f, child: Text(f, style: TextStyle(fontFamily: f, fontSize: 12)))).toList(),
-          onChanged: (v) { if (v != null) update(el.copyWith(fontFamily: v)); },
+          items: {
+            for (final f in const [
+              'Inter', 'Playfair Display', 'Lora', 'DM Mono',
+              'Georgia', 'Arial', 'Helvetica', 'Times New Roman', 'Courier New'
+            ])
+              f: f,
+          },
+          inOwnFont: true,
+          onChanged: (v) => update(el.copyWith(fontFamily: v)),
         ),
         const SizedBox(height: 8),
         // Size + Leading
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Size'),
-            _NumInput(value: el.fontSize, min: 6, max: 200,
+            NumberField(value: el.fontSize, min: 6, max: 200,
                 onChanged: (v) => update(el.copyWith(fontSize: v))),
           ])),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Leading'),
-            _NumInput(value: el.lineHeight, min: 0.8, max: 4, step: 0.1,
+            NumberField(value: el.lineHeight, min: 0.8, max: 4,
                 onChanged: (v) => update(el.copyWith(lineHeight: v))),
           ])),
         ]),
@@ -465,11 +260,10 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Tracking'),
-            _NumInput(
+            NumberField(
               value: el.letterSpacing ?? 0,
               min: -10,
               max: 50,
-              step: 0.5,
               onChanged: (v) => update(v == 0
                   ? el.copyWith(clearLetterSpacing: true)
                   : el.copyWith(letterSpacing: v)),
@@ -492,33 +286,31 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Weight'),
-            DropdownButtonFormField<String>(
-              value: el.fontWeight,
-              isDense: true,
-              decoration: _dropDeco(),
-              items: const [
-                DropdownMenuItem(value: '300', child: Text('Light', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: 'normal', child: Text('Regular', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: '500', child: Text('Medium', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: '600', child: Text('Semibold', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: 'bold', child: Text('Bold', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: '800', child: Text('ExtraBold', style: TextStyle(fontSize: 11))),
-              ],
-              onChanged: (v) { if (v != null) update(el.copyWith(fontWeight: v)); },
+            _Dropdown(
+              // Two ways to say the same: a template may say either.
+              value: switch (el.fontWeight) {
+                '400' => 'normal',
+                '700' => 'bold',
+                final w => w,
+              },
+              items: const {
+                '300': 'Light',
+                'normal': 'Regular',
+                '500': 'Medium',
+                '600': 'Semibold',
+                'bold': 'Bold',
+                '800': 'ExtraBold',
+              },
+              onChanged: (v) => update(el.copyWith(fontWeight: v)),
             ),
           ])),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Style'),
-            DropdownButtonFormField<String>(
+            _Dropdown(
               value: el.fontStyle,
-              isDense: true,
-              decoration: _dropDeco(),
-              items: const [
-                DropdownMenuItem(value: 'normal', child: Text('Normal', style: TextStyle(fontSize: 11))),
-                DropdownMenuItem(value: 'italic', child: Text('Italic', style: TextStyle(fontSize: 11))),
-              ],
-              onChanged: (v) { if (v != null) update(el.copyWith(fontStyle: v)); },
+              items: const {'normal': 'Normal', 'italic': 'Italic'},
+              onChanged: (v) => update(el.copyWith(fontStyle: v)),
             ),
           ])),
         ]),
@@ -545,7 +337,7 @@ class PropertiesPanel extends StatelessWidget {
         // Color
         const _Label('Color'),
         const SizedBox(height: 4),
-        _ColorInput(
+        ColorInput(
           value: el.color,
           onChanged: (v) => update(el.copyWith(color: v)),
         ),
@@ -576,15 +368,15 @@ class PropertiesPanel extends StatelessWidget {
       child: Column(children: [
         const _Label('Fill'),
         const SizedBox(height: 4),
-        _ColorInput(value: el.fill, onChanged: (v) => update(el.copyWith(fill: v))),
+        ColorInput(value: el.fill, onChanged: (v) => update(el.copyWith(fill: v))),
         const SizedBox(height: 8),
         const _Label('Stroke'),
         const SizedBox(height: 4),
-        _ColorInput(value: el.stroke, onChanged: (v) => update(el.copyWith(stroke: v))),
+        ColorInput(value: el.stroke, onChanged: (v) => update(el.copyWith(stroke: v))),
         const SizedBox(height: 8),
         const _Label('Stroke W'),
         const SizedBox(height: 4),
-        _NumInput(value: el.strokeWidth, min: 0, max: 20,
+        NumberField(value: el.strokeWidth, min: 0, max: 20,
             onChanged: (v) => update(el.copyWith(strokeWidth: v))),
         const SizedBox(height: 12),
         _CornerRadiusEditor(
@@ -635,28 +427,20 @@ class PropertiesPanel extends StatelessWidget {
       child: Column(children: [
         const _Label('URL'),
         const SizedBox(height: 4),
-        TextField(
-          controller: TextEditingController(text: el.src),
-          style: const TextStyle(fontSize: 11),
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            hintText: 'https://…',
-            border: OutlineInputBorder(borderSide: BorderSide(color: AppColors.border)),
-          ),
-          onSubmitted: (v) => update(el.copyWith(src: v)),
+        CommitTextField(
+          value: el.src,
+          hint: 'https://…',
+          onChanged: (v) => update(el.copyWith(src: v)),
         ),
         const SizedBox(height: 8),
         const _Label('Fit'),
         const SizedBox(height: 4),
-        DropdownButtonFormField<String>(
+        _Dropdown(
           value: el.objectFit,
-          isDense: true,
-          decoration: _dropDeco(),
-          items: const ['cover', 'contain', 'fill', 'none']
-              .map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 11))))
-              .toList(),
-          onChanged: (v) { if (v != null) update(el.copyWith(objectFit: v)); },
+          items: {
+            for (final f in const ['cover', 'contain', 'fill', 'none']) f: f,
+          },
+          onChanged: (v) => update(el.copyWith(objectFit: v)),
         ),
         const SizedBox(height: 8),
         _CornerRadiusEditor(
@@ -692,16 +476,10 @@ class PropertiesPanel extends StatelessWidget {
       child: Column(children: [
         const _Label('Content / URL'),
         const SizedBox(height: 4),
-        TextField(
-          controller: TextEditingController(text: el.content),
-          style: const TextStyle(fontSize: 11),
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            hintText: 'https://…',
-            border: OutlineInputBorder(borderSide: BorderSide(color: AppColors.border)),
-          ),
-          onSubmitted: (v) => update(el.copyWith(content: v)),
+        CommitTextField(
+          value: el.content,
+          hint: 'https://…',
+          onChanged: (v) => update(el.copyWith(content: v)),
         ),
       ]),
     );
@@ -714,39 +492,35 @@ class PropertiesPanel extends StatelessWidget {
       child: Column(children: [
         const _Label('Value / Field'),
         const SizedBox(height: 4),
-        TextField(
-          controller: TextEditingController(text: el.content),
-          style: const TextStyle(fontSize: 11),
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            hintText: '1234567890 or {{field}}',
-            border: OutlineInputBorder(borderSide: BorderSide(color: AppColors.border)),
-          ),
-          onSubmitted: (v) => update(el.copyWith(content: v)),
+        CommitTextField(
+          value: el.content,
+          hint: '1234567890 or {{field}}',
+          onChanged: (v) => update(el.copyWith(content: v)),
         ),
         const SizedBox(height: 8),
         const _Label('Format'),
         const SizedBox(height: 4),
-        DropdownButtonFormField<String>(
+        _Dropdown(
           value: el.format,
-          isDense: true,
-          decoration: _dropDeco(),
-          items: const ['CODE128', 'CODE39', 'EAN13', 'EAN8', 'UPC', 'ITF14', 'MSI', 'pharmacode']
-              .map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 11))))
-              .toList(),
-          onChanged: (v) { if (v != null) update(el.copyWith(format: v)); },
+          items: {
+            for (final f in const [
+              'CODE128', 'CODE39', 'EAN13', 'EAN8',
+              'UPC', 'ITF14', 'MSI', 'pharmacode'
+            ])
+              f: f,
+          },
+          onChanged: (v) => update(el.copyWith(format: v)),
         ),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Color'),
-            _ColorInput(value: el.color, onChanged: (v) => update(el.copyWith(color: v))),
+            ColorInput(value: el.color, onChanged: (v) => update(el.copyWith(color: v))),
           ])),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('BG'),
-            _ColorInput(value: el.background, onChanged: (v) => update(el.copyWith(background: v))),
+            ColorInput(value: el.background, onChanged: (v) => update(el.copyWith(background: v))),
           ])),
         ]),
         const SizedBox(height: 8),
@@ -789,12 +563,13 @@ class PropertiesPanel extends StatelessWidget {
 
     void setHeight(double? v) {
       update(switch (el) {
-        TextElement e => e.copyWith(height: v),
-        ShapeElement e => e.copyWith(height: v),
-        ImageElement e => e.copyWith(height: v),
-        QrElement e => e.copyWith(height: v),
-        BarcodeElement e => e.copyWith(height: v),
-        ContainerElement e => e.copyWith(height: v),
+        TextElement e => e.copyWith(height: v, clearHeight: v == null),
+        ShapeElement e => e.copyWith(height: v, clearHeight: v == null),
+        ImageElement e => e.copyWith(height: v, clearHeight: v == null),
+        QrElement e => e.copyWith(height: v, clearHeight: v == null),
+        BarcodeElement e => e.copyWith(height: v, clearHeight: v == null),
+        ContainerElement e => e.copyWith(height: v, clearHeight: v == null),
+        TableElement e => e.copyWith(height: v, clearHeight: v == null),
         _ => el,
       });
     }
@@ -830,7 +605,7 @@ class PropertiesPanel extends StatelessWidget {
         const SizedBox(height: 4),
         Row(children: [
           Expanded(
-            child: _NumInput(
+            child: NumberField(
               value: el.height ?? 0,
               min: 0,
               max: 2000,
@@ -903,21 +678,21 @@ class PropertiesPanel extends StatelessWidget {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Gap'),
-            _NumInput(value: el.gap, min: 0, max: 100,
+            NumberField(value: el.gap, min: 0, max: 100,
                 onChanged: (v) => update(el.copyWith(gap: v))),
           ])),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Label('Padding'),
-            _NumInput(value: el.padding, min: 0, max: 80,
+            NumberField(value: el.padding, min: 0, max: 80,
                 onChanged: (v) => update(el.copyWith(padding: v))),
           ])),
         ]),
         const SizedBox(height: 12),
         const _Label('Background'),
         const SizedBox(height: 4),
-        _ColorInput(
-          value: el.background == 'transparent' ? '#ffffff' : el.background,
+        ColorInput(
+          value: el.background,
           onChanged: (v) => update(el.copyWith(background: v)),
         ),
         const SizedBox(height: 8),
@@ -961,8 +736,7 @@ class PropertiesPanel extends StatelessWidget {
       'XL': '0 16px 48px rgba(0,0,0,0.18), 0 6px 12px rgba(0,0,0,0.10)',
     };
 
-    final current = el is TextElement ? el.boxShadow :
-                    el is ShapeElement ? el.boxShadow :
+    final current = el is ShapeElement ? el.boxShadow :
                     el is ContainerElement ? el.boxShadow : null;
 
     return _SectionHeader(
@@ -973,7 +747,6 @@ class PropertiesPanel extends StatelessWidget {
         return GestureDetector(
           onTap: () {
             final val = shadowVals[s];
-            if (el is TextElement) update(el.copyWith(boxShadow: val, clearShadow: val == null));
             if (el is ShapeElement) update(el.copyWith(boxShadow: val, clearShadow: val == null));
             if (el is ContainerElement) update(el.copyWith(boxShadow: val, clearShadow: val == null));
           },
@@ -1040,13 +813,53 @@ class PropertiesPanel extends StatelessWidget {
   }
 }
 
-InputDecoration _dropDeco() => InputDecoration(
-  isDense: true,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-  border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(6),
-      borderSide: const BorderSide(color: AppColors.border)),
-);
+/// A list to choose from. A value that is not in it, from an older template or
+/// one made in code, is shown as an item of its own.
+class _Dropdown extends StatelessWidget {
+  final String value;
+  final Map<String, String> items;
+  final bool inOwnFont;
+  final void Function(String) onChanged;
+
+  const _Dropdown({
+    required this.value,
+    required this.items,
+    this.inOwnFont = false,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<String>(
+        value: value,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: const BorderSide(color: AppColors.border)),
+        ),
+        items: [
+          for (final MapEntry(:key, value: label) in {
+            if (!items.containsKey(value)) value: value,
+            ...items,
+          }.entries)
+            DropdownMenuItem(
+              value: key,
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: inOwnFont ? 12 : 11,
+                      fontFamily: inOwnFont ? key : null)),
+            ),
+        ],
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      );
+}
 
 class _AlignButton extends StatelessWidget {
   final IconData icon;
@@ -1079,19 +892,17 @@ class _AlignSelfDropdown extends StatelessWidget {
   const _AlignSelfDropdown({required this.value, required this.onChanged});
 
   @override
-  Widget build(BuildContext context) => DropdownButtonFormField<String>(
-    value: value,
-    isDense: true,
-    decoration: _dropDeco(),
-    items: const [
-      DropdownMenuItem(value: 'auto', child: Text('Auto (default)', style: TextStyle(fontSize: 11))),
-      DropdownMenuItem(value: 'flex-start', child: Text('Start', style: TextStyle(fontSize: 11))),
-      DropdownMenuItem(value: 'center', child: Text('Center', style: TextStyle(fontSize: 11))),
-      DropdownMenuItem(value: 'flex-end', child: Text('End', style: TextStyle(fontSize: 11))),
-      DropdownMenuItem(value: 'stretch', child: Text('Stretch', style: TextStyle(fontSize: 11))),
-    ],
-    onChanged: (v) { if (v != null) onChanged(v); },
-  );
+  Widget build(BuildContext context) => _Dropdown(
+        value: value,
+        items: const {
+          'auto': 'Auto (default)',
+          'flex-start': 'Start',
+          'center': 'Center',
+          'flex-end': 'End',
+          'stretch': 'Stretch',
+        },
+        onChanged: onChanged,
+      );
 }
 
 class _ToggleButton extends StatelessWidget {
@@ -1278,7 +1089,7 @@ class _CornerRadiusEditor extends StatelessWidget {
         ]),
         const SizedBox(height: 4),
         if (uniform)
-          _NumInput(
+          NumberField(
             value: corners.borderRadius,
             min: 0,
             max: 200,
@@ -1291,7 +1102,7 @@ class _CornerRadiusEditor extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _Label('TL'),
-                  _NumInput(
+                  NumberField(
                     value: corners.topLeft,
                     min: 0,
                     max: 200,
@@ -1307,7 +1118,7 @@ class _CornerRadiusEditor extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _Label('TR'),
-                  _NumInput(
+                  NumberField(
                     value: corners.topRight,
                     min: 0,
                     max: 200,
@@ -1325,7 +1136,7 @@ class _CornerRadiusEditor extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _Label('BL'),
-                  _NumInput(
+                  NumberField(
                     value: corners.bottomLeft,
                     min: 0,
                     max: 200,
@@ -1341,7 +1152,7 @@ class _CornerRadiusEditor extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _Label('BR'),
-                  _NumInput(
+                  NumberField(
                     value: corners.bottomRight,
                     min: 0,
                     max: 200,

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../state/editor_state.dart';
 import '../../theme/app_colors.dart';
 import '../common/color_input.dart';
+import '../common/commit_fields.dart';
 import '../common/paper_chrome.dart';
 
 class PageSettingsPanel extends StatefulWidget {
@@ -71,17 +72,11 @@ class _PageSettingsPanelState extends State<PageSettingsPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Width', style: TextStyle(fontSize: 9, color: AppColors.mutedForeground)),
-                    TextField(
-                      controller: TextEditingController(text: pendingW.toStringAsFixed(0)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(fontSize: 11),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6),
-                            borderSide: const BorderSide(color: AppColors.border)),
-                      ),
-                      onChanged: (v) => setState(() => _pendingW = double.tryParse(v) ?? _pendingW),
+                    NumberField(
+                      value: pendingW,
+                      min: 1,
+                      live: true,
+                      onChanged: (v) => setState(() => _pendingW = v),
                     ),
                   ],
                 )),
@@ -93,17 +88,11 @@ class _PageSettingsPanelState extends State<PageSettingsPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Height', style: TextStyle(fontSize: 9, color: AppColors.mutedForeground)),
-                    TextField(
-                      controller: TextEditingController(text: pendingH.toStringAsFixed(0)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(fontSize: 11),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6),
-                            borderSide: const BorderSide(color: AppColors.border)),
-                      ),
-                      onChanged: (v) => setState(() => _pendingH = double.tryParse(v) ?? _pendingH),
+                    NumberField(
+                      value: pendingH,
+                      min: 1,
+                      live: true,
+                      onChanged: (v) => setState(() => _pendingH = v),
                     ),
                   ],
                 )),

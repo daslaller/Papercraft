@@ -288,8 +288,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
             decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
-          const Text('Connected', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.foreground)),
-          const Spacer(),
+          const Expanded(child: Text('Connected', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.foreground))),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(

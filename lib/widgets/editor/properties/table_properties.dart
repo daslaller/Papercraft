@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/element_model.dart';
 import '../../../theme/app_colors.dart';
+import '../../common/commit_fields.dart';
 
 /// Inspector for a [TableElement] — the bound list, and the columns.
 ///
@@ -92,8 +93,9 @@ class TableProperties extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const _Label('Row height'),
-              _Num(
+              NumberField(
                 value: el.rowHeight,
+                min: 1,
                 onChanged: (v) => update(el.copyWith(rowHeight: v)),
               ),
             ]),
@@ -102,8 +104,9 @@ class TableProperties extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const _Label('Font size'),
-              _Num(
+              NumberField(
                 value: el.fontSize,
+                min: 1,
                 onChanged: (v) => update(el.copyWith(fontSize: v)),
               ),
             ]),
@@ -112,8 +115,9 @@ class TableProperties extends StatelessWidget {
         const SizedBox(height: 12),
 
         const _Label('Max rows'),
-        _Num(
+        NumberField(
           value: el.maxRows.toDouble(),
+          min: 0,
           onChanged: (v) => update(el.copyWith(maxRows: v.round())),
         ),
         const _Hint('0 = no limit. A table that flows will run onto the next '
@@ -193,8 +197,9 @@ class _ColumnRow extends StatelessWidget {
         const SizedBox(height: 6),
         Row(children: [
           Expanded(
-            child: _Num(
+            child: NumberField(
               value: column.flex,
+              min: 0.1,
               onChanged: (v) => onChanged(_with(flex: v)),
             ),
           ),
@@ -202,6 +207,8 @@ class _ColumnRow extends StatelessWidget {
           Expanded(
             flex: 2,
             child: SegmentedButton<String>(
+              // A tick would take the place of the icon that says which.
+              showSelectedIcon: false,
               style: const ButtonStyle(visualDensity: VisualDensity.compact),
               segments: const [
                 ButtonSegment(value: 'left', icon: Icon(Icons.format_align_left, size: 14)),
@@ -286,52 +293,6 @@ class _TextState extends State<_Text> {
           border: const OutlineInputBorder(),
         ),
         onChanged: widget.onChanged,
-      );
-}
-
-class _Num extends StatefulWidget {
-  final double value;
-  final ValueChanged<double> onChanged;
-
-  const _Num({required this.value, required this.onChanged});
-
-  @override
-  State<_Num> createState() => _NumState();
-}
-
-class _NumState extends State<_Num> {
-  late final TextEditingController _c =
-      TextEditingController(text: _fmt(widget.value));
-
-  static String _fmt(double v) =>
-      v == v.roundToDouble() ? v.round().toString() : v.toString();
-
-  @override
-  void didUpdateWidget(_Num old) {
-    super.didUpdateWidget(old);
-    if (_fmt(widget.value) != _c.text) _c.text = _fmt(widget.value);
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-        controller: _c,
-        style: const TextStyle(fontSize: 12),
-        keyboardType: TextInputType.number,
-        decoration: const InputDecoration(
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          border: OutlineInputBorder(),
-        ),
-        onChanged: (v) {
-          final d = double.tryParse(v);
-          if (d != null) widget.onChanged(d);
-        },
       );
 }
 

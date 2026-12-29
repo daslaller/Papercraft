@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,10 @@ class CanvasWorkspace extends StatefulWidget {
 
 class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   final _workspaceKey = GlobalKey();
+  final _focus = FocusNode(debugLabel: 'canvas');
+
+  /// Whether Pan was on before Space was held down; null while it is not.
+  bool? _panBeforeSpace;
   bool _isPanning = false;
   Offset _panStart = Offset.zero;
   Offset _panOffsetStart = Offset.zero;
@@ -27,6 +33,12 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
 
   /// Width of the margin the section names are drawn in.
   static const _sectionNameGutter = 40.0;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,8 +51,12 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
     final scale = state.zoom / 100;
 
     return Focus(
+      focusNode: _focus,
       autofocus: true,
       onKeyEvent: (_, e) => _handleKey(e, state),
+      onFocusChange: (focused) {
+        if (!focused) _releaseSpace(state);
+      },
       child: LayoutBuilder(
         builder: (context, constraints) {
           final viewSize = Size(constraints.maxWidth, constraints.maxHeight);
@@ -158,7 +174,7 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
               top: 0, left: 0, right: 0,
               child: Column(
                 children: sections.map((e) =>
-                  _buildSectionContainer(e as ContainerElement, state)).toList(),
+                  _buildSectionContainer(e, state)).toList(),
               ),
             ),
 
@@ -171,7 +187,6 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
             snapEnabled: state.snapEnabled,
             canvasW: canvasW,
             canvasH: canvasH,
-            allElements: state.elements,
             previewRecord: state.previewMode ? state.previewRecord : null,
             previewEntityName: state.previewMode ? state.previewEntityName : null,
             onUpdate: (updated) => state.updateElement(e.id, updated),
@@ -224,7 +239,7 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
     );
   }
 
-  Widget _buildSectionContainer(ContainerElement e, EditorState state) {
+  Widget _buildSectionContainer(CanvasElement e, EditorState state) {
     final selected = state.selectedId == e.id;
     return CompositedTransformTarget(
       // Without it, removing a section hands its link to the next one, and
@@ -235,7 +250,8 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
         onTap: () => state.select(e.id),
         child: Container(
           width: double.infinity,
-          constraints: BoxConstraints(minHeight: e.minHeight),
+          constraints: BoxConstraints(
+              minHeight: e is ContainerElement ? e.minHeight : 0),
           decoration: BoxDecoration(
             border: Border.all(
               color: selected
@@ -296,7 +312,11 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
                   targetAnchor: Alignment.topRight,
                   offset: const Offset(6, 0),
                   child: Text(
-                    e.type == 'row' ? 'ROW' : 'COL',
+                    switch (e.type) {
+                      'row' => 'ROW',
+                      'table' => 'TABLE',
+                      _ => 'COL',
+                    },
                     style: TextStyle(
                       fontSize: 9,
                       color: withAlpha(AppColors.foreground, 0.45),
@@ -314,6 +334,15 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   // ── Input handling ────────────────────────────────────────────────────────────
 
   void _onPointerDown(PointerDownEvent e, EditorState state) {
+    // A press on the canvas takes the keyboard back from a field in a side
+    // panel, or Delete and Ctrl+Z would do nothing after one was used. Once
+    // the press is dealt with, since it is also what makes that field let go.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
+
     // Middle-click always pans. Left-click pans only when pan mode is on
     // AND no element has already claimed this pointer down event.
     // Child Listener (CanvasElementWidget) fires before parent, so
@@ -354,19 +383,37 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
 
   // ignore unused: PointerScrollEvent is from gestures package
 
-  KeyEventResult _handleKey(KeyEvent e, EditorState state) {
-    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+  void _releaseSpace(EditorState state) {
+    final before = _panBeforeSpace;
+    if (before == null) return;
+    _panBeforeSpace = null;
+    state.setPanMode(before);
+  }
 
-    final focused = FocusManager.instance.primaryFocus;
-    if (focused?.context?.widget is EditableText) {
+  KeyEventResult _handleKey(KeyEvent e, EditorState state) {
+    if (e is KeyUpEvent && e.logicalKey == LogicalKeyboardKey.space) {
+      _releaseSpace(state);
       return KeyEventResult.ignored;
     }
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
 
     final isCtrl = HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
     final isShift = HardwareKeyboard.instance.isShiftPressed;
 
+    // The keys belong to the text being written on the sheet, whose field is
+    // inside this one. Backspace there would take the whole element away.
+    if (!_focus.hasPrimaryFocus) {
+      if (isCtrl && e.logicalKey == LogicalKeyboardKey.keyS) {
+        _focus.requestFocus(); // ends the writing, which keeps the text
+        scheduleMicrotask(state.save);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
     if (e.logicalKey == LogicalKeyboardKey.space) {
+      _panBeforeSpace ??= state.panMode;
       state.setPanMode(true);
       return KeyEventResult.handled;
     }
