@@ -56,8 +56,8 @@ class _Gesture {
   final int pointer;
   Offset from;
 
-  /// The element as it was when the pointer went down.
-  final CanvasElement el;
+  /// The element as it was when it started to move.
+  CanvasElement el;
 
   /// Which way a resize handle pulls: -1, 0 or 1. Null when moving.
   final double? dx, dy;
@@ -270,7 +270,13 @@ class _CanvasElementWidgetState extends State<CanvasElementWidget> {
   void _onPointerMove(PointerMoveEvent e) {
     final g = _gesture;
     if (g == null || g.pointer != e.pointer) return;
-    if (g.moved == null && (e.position - g.from).distance < _dragSlop) return;
+    if (g.moved == null) {
+      if ((e.position - g.from).distance < _dragSlop) return;
+      // The press made a field in the side panel hand over what was written
+      // there, after it had come here. Asked of the state, since it may not be
+      // drawn yet.
+      g.el = findNodeInTree(_editorState.elements, el.id) ?? el;
+    }
     final moved = g.resizes ? _resized(g, e.position) : _dragged(g, e.position);
     g.moved = moved;
     widget.onUpdate(moved);

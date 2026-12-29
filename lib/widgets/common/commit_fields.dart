@@ -66,7 +66,7 @@ class _CommitTextFieldState extends State<CommitTextField> {
   void dispose() {
     // Taken away while it is being written in: another element was chosen, or
     // the editor was left. The tree is locked here, so just after.
-    final next = _read(_ctrl.text);
+    final next = _changed ? _read(_ctrl.text) : null;
     if (next != null && next != _kept) {
       final onChanged = widget.onChanged;
       Future.microtask(() => onChanged(next));
@@ -76,7 +76,12 @@ class _CommitTextFieldState extends State<CommitTextField> {
     super.dispose();
   }
 
+  /// Whether anything else is written than what is kept. A kept value may lie
+  /// outside what the field would take, and only looking at it is no change.
+  bool get _changed => _ctrl.text != _kept;
+
   void _commit() {
+    if (!_changed) return;
     final next = _read(_ctrl.text);
     final text = next ?? _kept;
     if (_ctrl.text != text) _ctrl.text = text;

@@ -304,6 +304,41 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('a number is kept when the same element is taken at once',
+        (tester) async {
+      final (state, _) = await _open(tester, [_text]);
+      state.select('a');
+      await tester.pump();
+      await tester.tap(_field('W'), kind: PointerDeviceKind.mouse);
+      await tester.enterText(_field('W'), '200');
+      await tester.dragFrom(_rect(tester).center, const Offset(30, 24),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect((_el(state).x, _el(state).y, _el(state).width), (130, 224, 200));
+
+      await tester.tap(_field('H'), kind: PointerDeviceKind.mouse);
+      await tester.enterText(_field('H'), '60');
+      await tester.dragFrom(_rect(tester).centerLeft, const Offset(-20, 0),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect((_el(state).width, _el(state).height), (220, 60));
+      await _settle(tester);
+    });
+
+    testWidgets('looking at an element does not change it', (tester) async {
+      // Smaller than the field would take.
+      final (state, storage) =
+          await _open(tester, [_text.copyWith(fontSize: 5)]);
+      state.select('a');
+      await tester.pump();
+      await tester.tap(_field('Size'), kind: PointerDeviceKind.mouse);
+      await _clickAway(tester);
+      await _settle(tester);
+      expect((_el(state) as TextElement).fontSize, 5);
+      expect(state.canUndo, isFalse);
+      expect(storage.saves, isEmpty);
+    });
+
     testWidgets('something that is not a number is put back', (tester) async {
       final (state, _) = await _open(tester, [_text]);
       state.select('a');
