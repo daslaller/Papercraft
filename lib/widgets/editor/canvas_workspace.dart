@@ -22,6 +22,12 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   Offset _panStart = Offset.zero;
   Offset _panOffsetStart = Offset.zero;
 
+  /// Ties each section on the sheet to its name in the margin.
+  final _sectionLinks = <String, LayerLink>{};
+
+  /// Width of the margin the section names are drawn in.
+  static const _sectionNameGutter = 40.0;
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<EditorState>();
@@ -116,7 +122,9 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
     final sections =
         state.elements.where((e) => e.isSection).toList();
 
-    return Container(
+    _sectionLinks.removeWhere((id, _) => !sections.any((e) => e.id == id));
+
+    final sheet = Container(
       width: canvasW,
       height: canvasH,
       decoration: BoxDecoration(
@@ -195,11 +203,16 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
         ],
       ),
     );
+    if (state.previewMode || sections.isEmpty) return sheet;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [sheet, _buildSectionNames(sections, canvasW, canvasH)],
+    );
   }
 
   Widget _buildSectionContainer(ContainerElement e, EditorState state) {
     final selected = state.selectedId == e.id;
-    return GestureDetector(
+    final section = GestureDetector(
       onTap: () => state.select(e.id),
       child: Container(
         width: double.infinity,
@@ -225,29 +238,59 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
                 showTokenChips: !state.previewMode,
               ),
             ),
-            Positioned(
-              top: 2,
-              right: 4,
-              child: IgnorePointer(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: withAlpha(AppColors.card, 0.7),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
+          ],
+        ),
+      ),
+    );
+    if (state.previewMode) return section;
+    return CompositedTransformTarget(
+      link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
+      child: section,
+    );
+  }
+
+  /// A section holding one ruled line is a few pixels tall, so its name would
+  /// be written across the next section's.
+  static bool _hasRoomForName(CanvasElement section) {
+    if (section is! ContainerElement || section.children.length != 1) {
+      return true;
+    }
+    final only = section.children.single;
+    return only is! ShapeElement || (only.height ?? 12) >= 12;
+  }
+
+  /// The ROW / COL names, in the margin beside the sheet. They follow their
+  /// sections rather than sit in them: the sheet clips what leaves it, and a
+  /// name drawn on the sheet covers whatever the section prints there.
+  Widget _buildSectionNames(
+      List<CanvasElement> sections, double canvasW, double canvasH) {
+    return Positioned(
+      left: canvasW,
+      top: 0,
+      width: _sectionNameGutter,
+      height: canvasH,
+      child: IgnorePointer(
+        child: ClipRect(
+          child: Stack(
+            children: [
+              for (final e in sections.where(_hasRoomForName))
+                CompositedTransformFollower(
+                  key: ValueKey('section-name-${e.id}'),
+                  link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
+                  showWhenUnlinked: false,
+                  targetAnchor: Alignment.topRight,
+                  offset: const Offset(6, 0),
                   child: Text(
                     e.type == 'row' ? 'ROW' : 'COL',
                     style: TextStyle(
                       fontSize: 9,
-                      color: withAlpha(AppColors.foreground, 0.25),
+                      color: withAlpha(AppColors.foreground, 0.45),
                       height: 1.4,
                     ),
                   ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
