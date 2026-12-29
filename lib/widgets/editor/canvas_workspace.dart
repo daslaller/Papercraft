@@ -80,11 +80,21 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
                                 child: SizedBox(
                                   width: canvasW * scale,
                                   height: canvasH * scale,
-                                  child: Transform.scale(
-                                    scale: scale,
+                                  // The sheet is laid out at its own size and
+                                  // only drawn scaled. Handed the scaled size
+                                  // above, it would be scaled twice.
+                                  child: OverflowBox(
                                     alignment: Alignment.topLeft,
-                                    child: _buildCanvas(
-                                        state, template, canvasW, canvasH),
+                                    minWidth: canvasW,
+                                    maxWidth: canvasW,
+                                    minHeight: canvasH,
+                                    maxHeight: canvasH,
+                                    child: Transform.scale(
+                                      scale: scale,
+                                      alignment: Alignment.topLeft,
+                                      child: _buildCanvas(
+                                          state, template, canvasW, canvasH),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -203,49 +213,51 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
         ],
       ),
     );
-    if (state.previewMode || sections.isEmpty) return sheet;
+    // The Stack stays in Preview too: moving the sheet out of it would build
+    // the sheet anew, and lose a text that is being typed on it.
     return Stack(
       clipBehavior: Clip.none,
-      children: [sheet, _buildSectionNames(sections, canvasW, canvasH)],
+      children: [
+        sheet,
+        if (!state.previewMode) _buildSectionNames(sections, canvasW, canvasH),
+      ],
     );
   }
 
   Widget _buildSectionContainer(ContainerElement e, EditorState state) {
     final selected = state.selectedId == e.id;
-    final section = GestureDetector(
-      onTap: () => state.select(e.id),
-      child: Container(
-        width: double.infinity,
-        constraints: BoxConstraints(minHeight: e.minHeight),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: selected
-                ? withAlpha(AppColors.foreground, 0.7)
-                : withAlpha(AppColors.foreground, 0.1),
-            width: selected ? 1.5 : 1,
-            style: selected ? BorderStyle.solid : BorderStyle.none,
-          ),
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IgnorePointer(
-              child: ElementRenderer(
-                el: e,
-                record: state.previewMode ? state.previewRecord : null,
-                entityName:
-                    state.previewMode ? state.previewEntityName : null,
-                showTokenChips: !state.previewMode,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (state.previewMode) return section;
     return CompositedTransformTarget(
       link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
-      child: section,
+      child: GestureDetector(
+        onTap: () => state.select(e.id),
+        child: Container(
+          width: double.infinity,
+          constraints: BoxConstraints(minHeight: e.minHeight),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: selected
+                  ? withAlpha(AppColors.foreground, 0.7)
+                  : withAlpha(AppColors.foreground, 0.1),
+              width: selected ? 1.5 : 1,
+              style: selected ? BorderStyle.solid : BorderStyle.none,
+            ),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IgnorePointer(
+                child: ElementRenderer(
+                  el: e,
+                  record: state.previewMode ? state.previewRecord : null,
+                  entityName:
+                      state.previewMode ? state.previewEntityName : null,
+                  showTokenChips: !state.previewMode,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
