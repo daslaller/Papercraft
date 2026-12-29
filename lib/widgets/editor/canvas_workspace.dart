@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,9 +20,25 @@ class CanvasWorkspace extends StatefulWidget {
 
 class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   final _workspaceKey = GlobalKey();
+  final _focus = FocusNode(debugLabel: 'canvas');
+
+  /// Whether Pan was on before Space was held down; null while it is not.
+  bool? _panBeforeSpace;
   bool _isPanning = false;
   Offset _panStart = Offset.zero;
   Offset _panOffsetStart = Offset.zero;
+
+  /// Ties each section on the sheet to its name in the margin.
+  final _sectionLinks = <String, LayerLink>{};
+
+  /// Width of the margin the section names are drawn in.
+  static const _sectionNameGutter = 40.0;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +51,12 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
     final scale = state.zoom / 100;
 
     return Focus(
+      focusNode: _focus,
       autofocus: true,
       onKeyEvent: (_, e) => _handleKey(e, state),
+      onFocusChange: (focused) {
+        if (!focused) _releaseSpace(state);
+      },
       child: LayoutBuilder(
         builder: (context, constraints) {
           final viewSize = Size(constraints.maxWidth, constraints.maxHeight);
@@ -74,11 +96,21 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
                                 child: SizedBox(
                                   width: canvasW * scale,
                                   height: canvasH * scale,
-                                  child: Transform.scale(
-                                    scale: scale,
+                                  // The sheet is laid out at its own size and
+                                  // only drawn scaled. Handed the scaled size
+                                  // above, it would be scaled twice.
+                                  child: OverflowBox(
                                     alignment: Alignment.topLeft,
-                                    child: _buildCanvas(
-                                        state, template, canvasW, canvasH),
+                                    minWidth: canvasW,
+                                    maxWidth: canvasW,
+                                    minHeight: canvasH,
+                                    maxHeight: canvasH,
+                                    child: Transform.scale(
+                                      scale: scale,
+                                      alignment: Alignment.topLeft,
+                                      child: _buildCanvas(
+                                          state, template, canvasW, canvasH),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -116,7 +148,9 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
     final sections =
         state.elements.where((e) => e.isSection).toList();
 
-    return Container(
+    _sectionLinks.removeWhere((id, _) => !sections.any((e) => e.id == id));
+
+    final sheet = Container(
       width: canvasW,
       height: canvasH,
       decoration: BoxDecoration(
@@ -140,7 +174,7 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
               top: 0, left: 0, right: 0,
               child: Column(
                 children: sections.map((e) =>
-                  _buildSectionContainer(e as ContainerElement, state)).toList(),
+                  _buildSectionContainer(e, state)).toList(),
               ),
             ),
 
@@ -153,7 +187,6 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
             snapEnabled: state.snapEnabled,
             canvasW: canvasW,
             canvasH: canvasH,
-            allElements: state.elements,
             previewRecord: state.previewMode ? state.previewRecord : null,
             previewEntityName: state.previewMode ? state.previewEntityName : null,
             onUpdate: (updated) => state.updateElement(e.id, updated),
@@ -195,59 +228,104 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
         ],
       ),
     );
+    // The Stack stays in Preview too: moving the sheet out of it would build
+    // the sheet anew, and lose a text that is being typed on it.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        sheet,
+        if (!state.previewMode) _buildSectionNames(sections, canvasW, canvasH),
+      ],
+    );
   }
 
-  Widget _buildSectionContainer(ContainerElement e, EditorState state) {
+  Widget _buildSectionContainer(CanvasElement e, EditorState state) {
     final selected = state.selectedId == e.id;
-    return GestureDetector(
-      onTap: () => state.select(e.id),
-      child: Container(
-        width: double.infinity,
-        constraints: BoxConstraints(minHeight: e.minHeight),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: selected
-                ? withAlpha(AppColors.foreground, 0.7)
-                : withAlpha(AppColors.foreground, 0.1),
-            width: selected ? 1.5 : 1,
-            style: selected ? BorderStyle.solid : BorderStyle.none,
+    return CompositedTransformTarget(
+      // Without it, removing a section hands its link to the next one, and
+      // that section's name goes missing.
+      key: ValueKey('section-${e.id}'),
+      link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
+      child: GestureDetector(
+        onTap: () => state.select(e.id),
+        child: Container(
+          width: double.infinity,
+          constraints: BoxConstraints(
+              minHeight: e is ContainerElement ? e.minHeight : 0),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: selected
+                  ? withAlpha(AppColors.foreground, 0.7)
+                  : withAlpha(AppColors.foreground, 0.1),
+              width: selected ? 1.5 : 1,
+              style: selected ? BorderStyle.solid : BorderStyle.none,
+            ),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IgnorePointer(
+                child: ElementRenderer(
+                  el: e,
+                  record: state.previewMode ? state.previewRecord : null,
+                  entityName:
+                      state.previewMode ? state.previewEntityName : null,
+                  showTokenChips: !state.previewMode,
+                ),
+              ),
+            ],
           ),
         ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IgnorePointer(
-              child: ElementRenderer(
-                el: e,
-                record: state.previewMode ? state.previewRecord : null,
-                entityName:
-                    state.previewMode ? state.previewEntityName : null,
-                showTokenChips: !state.previewMode,
-              ),
-            ),
-            Positioned(
-              top: 2,
-              right: 4,
-              child: IgnorePointer(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: withAlpha(AppColors.card, 0.7),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
+      ),
+    );
+  }
+
+  /// A section holding one ruled line is a few pixels tall, so its name would
+  /// be written across the next section's.
+  static bool _hasRoomForName(CanvasElement section) {
+    if (section is! ContainerElement || section.children.length != 1) {
+      return true;
+    }
+    final only = section.children.single;
+    return only is! ShapeElement || (only.height ?? 12) >= 12;
+  }
+
+  /// The ROW / COL names, in the margin beside the sheet. They follow their
+  /// sections rather than sit in them: the sheet clips what leaves it, and a
+  /// name drawn on the sheet covers whatever the section prints there.
+  Widget _buildSectionNames(
+      List<CanvasElement> sections, double canvasW, double canvasH) {
+    return Positioned(
+      left: canvasW,
+      top: 0,
+      width: _sectionNameGutter,
+      height: canvasH,
+      child: IgnorePointer(
+        child: ClipRect(
+          child: Stack(
+            children: [
+              for (final e in sections.where(_hasRoomForName))
+                CompositedTransformFollower(
+                  key: ValueKey('section-name-${e.id}'),
+                  link: _sectionLinks.putIfAbsent(e.id, LayerLink.new),
+                  showWhenUnlinked: false,
+                  targetAnchor: Alignment.topRight,
+                  offset: const Offset(6, 0),
                   child: Text(
-                    e.type == 'row' ? 'ROW' : 'COL',
+                    switch (e.type) {
+                      'row' => 'ROW',
+                      'table' => 'TABLE',
+                      _ => 'COL',
+                    },
                     style: TextStyle(
                       fontSize: 9,
-                      color: withAlpha(AppColors.foreground, 0.25),
+                      color: withAlpha(AppColors.foreground, 0.45),
                       height: 1.4,
                     ),
                   ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -256,6 +334,15 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
   // ── Input handling ────────────────────────────────────────────────────────────
 
   void _onPointerDown(PointerDownEvent e, EditorState state) {
+    // A press on the canvas takes the keyboard back from a field in a side
+    // panel, or Delete and Ctrl+Z would do nothing after one was used. Once
+    // the press is dealt with, since it is also what makes that field let go.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
+
     // Middle-click always pans. Left-click pans only when pan mode is on
     // AND no element has already claimed this pointer down event.
     // Child Listener (CanvasElementWidget) fires before parent, so
@@ -296,19 +383,37 @@ class _CanvasWorkspaceState extends State<CanvasWorkspace> {
 
   // ignore unused: PointerScrollEvent is from gestures package
 
-  KeyEventResult _handleKey(KeyEvent e, EditorState state) {
-    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+  void _releaseSpace(EditorState state) {
+    final before = _panBeforeSpace;
+    if (before == null) return;
+    _panBeforeSpace = null;
+    state.setPanMode(before);
+  }
 
-    final focused = FocusManager.instance.primaryFocus;
-    if (focused?.context?.widget is EditableText) {
+  KeyEventResult _handleKey(KeyEvent e, EditorState state) {
+    if (e is KeyUpEvent && e.logicalKey == LogicalKeyboardKey.space) {
+      _releaseSpace(state);
       return KeyEventResult.ignored;
     }
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
 
     final isCtrl = HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
     final isShift = HardwareKeyboard.instance.isShiftPressed;
 
+    // The keys belong to the text being written on the sheet, whose field is
+    // inside this one. Backspace there would take the whole element away.
+    if (!_focus.hasPrimaryFocus) {
+      if (isCtrl && e.logicalKey == LogicalKeyboardKey.keyS) {
+        _focus.requestFocus(); // ends the writing, which keeps the text
+        scheduleMicrotask(state.save);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
     if (e.logicalKey == LogicalKeyboardKey.space) {
+      _panBeforeSpace ??= state.panMode;
       state.setPanMode(true);
       return KeyEventResult.handled;
     }

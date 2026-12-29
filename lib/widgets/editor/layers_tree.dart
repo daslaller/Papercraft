@@ -328,7 +328,7 @@ class _AddChildButton extends StatelessWidget {
 
   CanvasElement? _makeChild(String type) => switch (type) {
         'text' => TextElement.createChild(),
-        'rect' => ShapeElement.createChild('rect'),
+        'rect' => ShapeElement.createChild('rectangle'),
         'circle' => ShapeElement.createChild('circle'),
         'line' => ShapeElement.createChild('line'),
         'image' => ImageElement.createChild(),

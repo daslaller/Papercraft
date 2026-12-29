@@ -15,6 +15,14 @@ class SnapGuide {
   const SnapGuide({required this.type, required this.pos});
 }
 
+/// One step of the history.
+typedef _Snapshot = ({
+  String elements,
+  double? widthMm,
+  double? heightMm,
+  String? canvasSize,
+});
+
 class EditorState extends ChangeNotifier {
   EditorState({PapercraftStorage? storage})
       : _storage = storage ?? StorageRegistry.active;
@@ -30,9 +38,8 @@ class EditorState extends ChangeNotifier {
   String? _selectedChildId;
 
   // History
-  final List<String> _history = [];
+  final List<_Snapshot> _history = [];
   int _historyIdx = -1;
-  bool _suppressHistory = false;
 
   // View
   double _zoom = 100;
@@ -52,8 +59,11 @@ class EditorState extends ChangeNotifier {
   String? _previewEntityName;
 
   // Saving
-  bool _saving = false;
+  Future<void>? _saving;
+  bool _saveAgain = false;
+  bool _saveFailed = false;
   Timer? _autoSaveTimer;
+  bool _disposed = false;
 
   /// Minimum fraction of the canvas that must remain visible when panning.
   static const double _minVisibleFraction = 0.15;
@@ -75,7 +85,11 @@ class EditorState extends ChangeNotifier {
   bool get snapEnabled => _snapEnabled;
   double get gridPitch => _gridPitch;
   List<SnapGuide> get snapGuides => _snapGuides;
-  bool get saving => _saving;
+  bool get saving => _saving != null;
+
+  /// True when the last save did not reach the storage. The changes are still
+  /// here, and [save] tries again.
+  bool get saveFailed => _saveFailed;
   bool get previewMode => _previewMode;
   Map<String, dynamic>? get previewRecord => _previewRecord;
   String? get previewEntityName => _previewEntityName;
@@ -118,6 +132,10 @@ class EditorState extends ChangeNotifier {
   void loadFromTemplate(Template t) {
     _template = t;
     _elements = elementsFromJson(t.elements);
+    _selectedId = null;
+    _selectedChildId = null;
+    _history.clear();
+    _historyIdx = -1;
     _pushHistory();
     _computeInitialZoom();
     notifyListeners();
@@ -394,25 +412,26 @@ class EditorState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void bringForward(String id) {
-    final idx = _elements.indexWhere((e) => e.id == id);
-    if (idx < 0) return;
-    final el = _elements[idx];
-    final newZ = el.zIndex + 1;
-    final updated = _withZIndex(el, newZ);
-    _elements = updateNodeInTree(_elements, id, updated);
-    _pushHistory();
-    _scheduleAutoSave();
-    notifyListeners();
-  }
+  void bringForward(String id) => _moveLayer(id, 1);
 
-  void sendBack(String id) {
-    final idx = _elements.indexWhere((e) => e.id == id);
-    if (idx < 0) return;
-    final el = _elements[idx];
-    final newZ = (el.zIndex - 1).clamp(0, 999);
-    final updated = _withZIndex(el, newZ);
-    _elements = updateNodeInTree(_elements, id, updated);
+  void sendBack(String id) => _moveLayer(id, -1);
+
+  /// Trades places with the element next above or below. Counting [zIndex] up
+  /// or down by one did nothing visible where two elements share a number, and
+  /// in a template they all start out the same.
+  void _moveLayer(String id, int by) {
+    final layers =
+        _elements.where((e) => !e.isSection && e.x != null).toList();
+    mergeSort(layers, compare: (a, b) => a.zIndex.compareTo(b.zIndex));
+    final from = layers.indexWhere((e) => e.id == id);
+    final to = from + by;
+    if (from < 0 || to < 0 || to >= layers.length) return;
+    layers.insert(to, layers.removeAt(from));
+    final z = {for (var i = 0; i < layers.length; i++) layers[i].id: i + 1};
+    _elements = [
+      for (final e in _elements)
+        z.containsKey(e.id) ? _withZIndex(e, z[e.id]!) : e
+    ];
     _pushHistory();
     _scheduleAutoSave();
     notifyListeners();
@@ -593,6 +612,7 @@ class EditorState extends ChangeNotifier {
     if (e is ImageElement) return e.copyWith(x: x, y: y, width: w, height: h);
     if (e is QrElement) return e.copyWith(x: x, y: y, width: w, height: h);
     if (e is BarcodeElement) return e.copyWith(x: x, y: y, width: w, height: h);
+    if (e is TableElement) return e.copyWith(x: x, y: y, width: w, height: h);
     if (e is ContainerElement) return e.copyWith(x: x, y: y, width: w, height: h);
     return e;
   }
@@ -600,62 +620,97 @@ class EditorState extends ChangeNotifier {
   // ── History ──────────────────────────────────────────────────────────────────
 
   void _pushHistory() {
-    if (_suppressHistory) return;
-    final snap = elementsToJson(_elements);
-    final slice = _history.sublist(0, _historyIdx + 1);
-    slice.add(snap);
-    if (slice.length > _maxHistory) slice.removeAt(0);
-    _history.clear();
-    _history.addAll(slice);
+    final t = _template;
+    _history
+      ..removeRange(_historyIdx + 1, _history.length)
+      ..add((
+        elements: elementsToJson(_elements),
+        widthMm: t?.canvasWidthMm,
+        heightMm: t?.canvasHeightMm,
+        canvasSize: t?.canvasSize,
+      ));
+    if (_history.length > _maxHistory) _history.removeAt(0);
     _historyIdx = _history.length - 1;
   }
 
-  void undo() {
-    if (!canUndo) return;
-    _historyIdx--;
-    _suppressHistory = true;
-    _elements = elementsFromJson(_history[_historyIdx]);
-    _suppressHistory = false;
+  /// Puts back step [idx]: the elements, and the page they were laid out on.
+  void _restore(int idx) {
+    _historyIdx = idx;
+    final step = _history[idx];
+    _elements = elementsFromJson(step.elements);
+    _template = _template?.copyWith(
+      canvasWidthMm: step.widthMm,
+      canvasHeightMm: step.heightMm,
+      canvasSize: step.canvasSize,
+    );
     _selectedId = null;
     _selectedChildId = null;
     _scheduleAutoSave();
     notifyListeners();
   }
 
+  void undo() {
+    if (canUndo) _restore(_historyIdx - 1);
+  }
+
   void redo() {
-    if (!canRedo) return;
-    _historyIdx++;
-    _suppressHistory = true;
-    _elements = elementsFromJson(_history[_historyIdx]);
-    _suppressHistory = false;
-    _scheduleAutoSave();
-    notifyListeners();
+    if (canRedo) _restore(_historyIdx + 1);
   }
 
   // ── Save ─────────────────────────────────────────────────────────────────────
 
   void _scheduleAutoSave() {
     _autoSaveTimer?.cancel();
+    if (_disposed) {
+      save(); // from a field that was being written in when the editor closed
+      return;
+    }
     _autoSaveTimer = Timer(const Duration(seconds: 2), save);
   }
 
-  Future<void> save() async {
-    if (_template == null) return;
-    _saving = true;
+  /// Saves the template as it is now. One save at a time: a call while one is
+  /// under way has it go round again, so an older version never lands last.
+  ///
+  /// Does not throw. [saveFailed] says when the storage refused.
+  Future<void> save() {
+    _autoSaveTimer?.cancel();
+    if (_template == null) return Future.value();
+    if (_saving != null) {
+      _saveAgain = true;
+      return _saving!;
+    }
+    final saving = _saveUntilDone().whenComplete(() {
+      _saving = null;
+      notifyListeners();
+    });
+    _saving = saving;
     notifyListeners();
-    final updated = await _storage.save(
-      _template!.copyWith(elements: elementsToJson(_elements)),
-    );
-    _template = updated;
-    _saving = false;
-    notifyListeners();
-    onSaved?.call(updated);
+    return saving;
+  }
+
+  Future<void> _saveUntilDone() async {
+    do {
+      _saveAgain = false;
+      final before = _template!;
+      final Template saved;
+      try {
+        saved = await _storage
+            .save(before.copyWith(elements: elementsToJson(_elements)));
+      } catch (e) {
+        _saveFailed = true;
+        debugPrint('Papercraft could not save template ${before.id}: $e');
+        continue;
+      }
+      _saveFailed = false;
+      // What was changed meanwhile is newer than what came back.
+      if (identical(_template, before)) _template = saved;
+      onSaved?.call(saved);
+    } while (_saveAgain);
   }
 
   // ── Snap ─────────────────────────────────────────────────────────────────────
 
   static const _snapThreshold = 6.0;
-  static const _gridSize = 10.0;
 
   ({double x, double y, List<SnapGuide> guides}) computeSnap({
     required double x,
@@ -715,16 +770,23 @@ class EditorState extends ChangeNotifier {
 
     double snapToGrid(double v) => (v / _gridPitch).roundToDouble() * _gridPitch;
 
-    final finalX = snapX != null ? snapX!.roundToDouble() : snapToGrid(x);
-    final finalY = snapY != null ? snapY!.roundToDouble() : snapToGrid(y);
+    final finalX = snapX != null ? snapX.roundToDouble() : snapToGrid(x);
+    final finalY = snapY != null ? snapY.roundToDouble() : snapToGrid(y);
     final guides = [if (xGuide != null) xGuide, if (yGuide != null) yGuide];
 
     return (x: finalX, y: finalY, guides: guides);
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
-    _autoSaveTimer?.cancel();
+    // A change made just before leaving is still waiting for its autosave.
+    if (_autoSaveTimer?.isActive ?? false) save();
+    _disposed = true;
     super.dispose();
   }
 }

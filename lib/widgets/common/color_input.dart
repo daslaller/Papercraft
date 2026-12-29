@@ -1,5 +1,17 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
+import 'commit_fields.dart';
+
+/// [text] as the editor stores a colour, `#RRGGBB` or `transparent`, or null
+/// when it is no colour. Takes `#RGB` too, and any of them without the `#`.
+String? readColor(String text) {
+  final t = text.trim();
+  if (t.toLowerCase() == 'transparent') return 'transparent';
+  var hex = t.replaceFirst('#', '');
+  if (!RegExp(r'^([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$').hasMatch(hex)) return null;
+  if (hex.length == 3) hex = hex.split('').map((c) => '$c$c').join();
+  return '#${hex.toUpperCase()}';
+}
 
 class ColorInput extends StatelessWidget {
   final String value;
@@ -8,11 +20,10 @@ class ColorInput extends StatelessWidget {
   const ColorInput({super.key, required this.value, required this.onChanged});
 
   Color get _color {
-    try {
-      return Color(int.parse('FF${value.replaceAll('#', '')}', radix: 16));
-    } catch (_) {
-      return Colors.black;
-    }
+    final hex = readColor(value);
+    if (hex == null) return Colors.black;
+    if (hex == 'transparent') return Colors.white;
+    return Color(int.parse('FF${hex.substring(1)}', radix: 16));
   }
 
   @override
@@ -32,20 +43,11 @@ class ColorInput extends StatelessWidget {
       ),
       const SizedBox(width: 6),
       Expanded(
-        child: TextField(
-          controller: TextEditingController(text: value.toUpperCase()),
+        child: CommitTextField(
+          value: readColor(value) ?? value,
+          read: readColor,
+          onChanged: onChanged,
           style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-          decoration: InputDecoration(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: const BorderSide(color: AppColors.border),
-            ),
-          ),
-          onSubmitted: (v) {
-            if (v.startsWith('#') && v.length >= 4) onChanged(v);
-          },
         ),
       ),
     ]);
@@ -123,11 +125,10 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
             child: const Text('Cancel')),
         FilledButton(
           onPressed: () {
-            try {
-              final c = Color(int.parse(
-                  'FF${_ctrl.text.replaceAll('#', '')}', radix: 16));
-              Navigator.of(context).pop(c);
-            } catch (_) {}
+            final hex = readColor(_ctrl.text);
+            if (hex == null || hex == 'transparent') return;
+            Navigator.of(context)
+                .pop(Color(int.parse('FF${hex.substring(1)}', radix: 16)));
           },
           child: const Text('OK'),
         ),

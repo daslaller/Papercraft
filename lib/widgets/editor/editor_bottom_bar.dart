@@ -107,9 +107,8 @@ class _EditorBottomBarState extends State<EditorBottomBar> {
       printerId: printer?.id,
       clearPrinter: printer == null,
     );
-    final saved = await state.storage.save(updated);
-    state.updateTemplate(saved);
-    state.onSaved?.call(saved);
+    state.updateTemplate(updated);
+    await state.save();
   }
 
   Future<void> _saveFallbackPrinter(
@@ -122,9 +121,8 @@ class _EditorBottomBarState extends State<EditorBottomBar> {
       fallbackPrinterId: printer?.id,
       clearFallbackPrinter: printer == null,
     );
-    final saved = await state.storage.save(updated);
-    state.updateTemplate(saved);
-    state.onSaved?.call(saved);
+    state.updateTemplate(updated);
+    await state.save();
   }
 
   Future<void> _applySize(

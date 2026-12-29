@@ -112,7 +112,7 @@ class _PreviewModalState extends State<PreviewModal> {
                                 children: widget.elements
                                     .where((e) => e.isSection)
                                     .map((e) => ElementRenderer(
-                                          el: e as ContainerElement,
+                                          el: e,
                                           computedFields: _computed,
                                         ))
                                     .toList(),
